@@ -21,7 +21,10 @@ is_claude_code_pane() {
     next=()
     for p in "${frontier[@]}"; do
       while IFS= read -r child; do
-        [ -n "$child" ] && { next+=("$child"); all+=("$child"); }
+        [ -n "$child" ] && {
+          next+=("$child")
+          all+=("$child")
+        }
       done < <(pgrep -P "$p" 2>/dev/null)
     done
     frontier=("${next[@]:-}")
@@ -36,27 +39,38 @@ is_claude_code_pane() {
 }
 
 get_current_pct_from_cache() {
-  [ -f "$CACHE_FILE" ] || { printf 'stale'; return; }
+  [ -f "$CACHE_FILE" ] || {
+    printf 'stale'
+    return
+  }
   local mtime now age
   mtime=$(stat -f %m "$CACHE_FILE" 2>/dev/null || stat -c %Y "$CACHE_FILE" 2>/dev/null)
   now=$(date +%s)
-  age=$(( now - mtime ))
+  age=$((now - mtime))
   if [ "$age" -gt "$CACHE_MAX_AGE" ]; then
     printf 'stale'
     return
   fi
-  jq -r '.five_hour.utilization // empty' "$CACHE_FILE" 2>/dev/null \
-    | awk 'NF{printf "%.0f", $1}'
+  jq -r '.five_hour.utilization // empty' "$CACHE_FILE" 2>/dev/null |
+    awk 'NF{printf "%.0f", $1}'
 }
+
+# 入力エコー(Enter の改行)と行の折り返しを止めて、\r の上書き再描画を 1 行に保つ
+if [ -t 0 ]; then
+  stty_orig=$(stty -g)
+  stty -echo -icanon
+fi
+printf '\033[?7l\033[?25l'
+trap 'printf "\033[?7h\033[?25h\n"; [ -n "${stty_orig:-}" ] && stty "$stty_orig"; exit' INT TERM EXIT
 
 i=0
 skipped=0
 last_state="init"
 while true; do
-  for n in $(seq 0 29); do
+  for n in $(seq 0 9); do
     b=$(printf '%*s' "$n" '' | tr ' ' '█')
-    e=$(printf '%*s' "$((29-n))" '' | tr ' ' '░')
-    printf '\r\033[35m▶\033[0m keepalive [%s%s] %2ds/30  sent: %d  skipped: %d  [%s] ' "$b" "$e" "$n" "$i" "$skipped" "$last_state"
+    e=$(printf '%*s' "$((9 - n))" '' | tr ' ' '░')
+    printf '\r\033[35m▶\033[0m keepalive [%s%s] %2ds/10  sent: %d  skipped: %d  [%s]\033[K' "$b" "$e" "$n" "$i" "$skipped" "$last_state"
     sleep 1
   done
   if is_claude_code_pane "$TARGET"; then
@@ -66,7 +80,7 @@ while true; do
     else
       last_state="claude current=${pct}%"
       if [ "$pct" -ge 90 ] 2>/dev/null; then
-        skipped=$((skipped+1))
+        skipped=$((skipped + 1))
         continue
       fi
     fi
@@ -74,5 +88,5 @@ while true; do
     last_state="other"
   fi
   tmux send-keys -t "$TARGET" Enter
-  i=$((i+1))
+  i=$((i + 1))
 done
