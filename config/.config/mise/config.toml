@@ -8,6 +8,7 @@ gcloud = "latest"
 uv = "latest"
 pnpm = "latest"
 bun = "latest"
+gitleaks = "latest"
 
 [settings]
 experimental = true

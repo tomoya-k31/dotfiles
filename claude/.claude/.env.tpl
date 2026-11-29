@@ -3,6 +3,7 @@ OC_GO_CC_API_KEY=op://Dev/Opencode/api_key
 EXA_API_KEY=op://Dev/Exa/api_key
 CONTEXT7_API_KEY=op://Dev/Context7/api_key
 X_API_BEARER_TOKEN=op://Dev/X/api_key
+DISCORD_BOT_TOKEN=op://Dev/discord-tomoyak31e/bot_token
 
 # signingkey setting for claude
 GIT_CONFIG_COUNT=2
