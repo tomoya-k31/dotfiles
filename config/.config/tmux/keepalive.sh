@@ -55,7 +55,7 @@ get_current_pct_from_cache() {
     awk 'NF{printf "%.0f", $1}'
 }
 
-# 入力エコー(Enter の改行)と行の折り返しを止めて、\r の上書き再描画を 1 行に保つ
+# 入力エコー(Enter の改行)と行の折り返しを止め、毎回左上から描画して残りを消す(リサイズ時の reflow 残骸対策)
 if [ -t 0 ]; then
   stty_orig=$(stty -g)
   stty -echo -icanon
@@ -70,7 +70,7 @@ while true; do
   for n in $(seq 0 9); do
     b=$(printf '%*s' "$n" '' | tr ' ' '█')
     e=$(printf '%*s' "$((9 - n))" '' | tr ' ' '░')
-    printf '\r\033[35m▶\033[0m keepalive [%s%s] %2ds/10  sent: %d  skipped: %d  [%s]\033[K' "$b" "$e" "$n" "$i" "$skipped" "$last_state"
+    printf '\033[H\033[35m▶\033[0m keepalive [%s%s] %2ds/10  sent: %d  skipped: %d  [%s]\033[J' "$b" "$e" "$n" "$i" "$skipped" "$last_state"
     sleep 1
   done
   if is_claude_code_pane "$TARGET"; then
