@@ -1,55 +1,51 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-
+# shellcheck source=sops-common.sh
+source "$SCRIPT_DIR/sops-common.sh"
+# shellcheck source=setup-sops-key.sh
 source "$SCRIPT_DIR/setup-sops-key.sh"
 
-if [ ! -f "$PROJECT_ROOT/encrypted-files.json" ]; then
-    echo "Error: encrypted-files.json not found" >&2
-    exit 1
-fi
+require_encrypted_manifest
+
+TEMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TEMP_DIR"' EXIT
 
 echo "Encrypting files..."
 
-jq -r '.[] | "\(.source)|\(.encrypted)"' "$PROJECT_ROOT/encrypted-files.json" | while IFS='|' read -r source_path encrypted_path; do
-    source_file="$PROJECT_ROOT/$source_path"
-    encrypted_file="$PROJECT_ROOT/$encrypted_path"
-    
-    if [ ! -f "$source_file" ]; then
-        echo "Warning: Source file not found: $source_file"
-        continue
-    fi
-    
-    echo "Checking: $source_path"
-    
-    # If encrypted file doesn't exist, create it
-    if [ ! -f "$encrypted_file" ]; then
-        echo "Creating encrypted file: $encrypted_file"
-        mkdir -p "$(dirname "$encrypted_file")"
-        sops -e --input-type binary --output-type binary "$source_file" > "$encrypted_file"
-        echo "✓ Created: $encrypted_file"
-        continue
-    fi
+while IFS='|' read -r source_path encrypted_path; do
+  source_file="$PROJECT_ROOT/$source_path"
+  encrypted_file="$PROJECT_ROOT/$encrypted_path"
 
-    # Decrypt existing encrypted file to temp file for comparison
-    temp_decrypted=$(mktemp)
-    trap "rm -f $temp_decrypted" EXIT
+  if [ ! -f "$source_file" ]; then
+    echo "Warning: Source file not found: $source_file"
+    continue
+  fi
 
-    if sops -d --input-type binary --output-type binary "$encrypted_file" > "$temp_decrypted" 2>/dev/null; then
-        # Compare source file with decrypted version
-        if ! cmp -s "$source_file" "$temp_decrypted"; then
-            echo "Source file changed, updating encrypted version: $encrypted_file"
-            sops -e --input-type binary --output-type binary "$source_file" > "$encrypted_file"
-            echo "✓ Updated: $encrypted_file"
-        fi
-    else
-        echo "Failed to decrypt $encrypted_file, recreating..."
-        sops -e --input-type binary --output-type binary "$source_file" > "$encrypted_file"
-        echo "✓ Recreated: $encrypted_file"
+  echo "Checking: $source_path"
+
+  if [ ! -f "$encrypted_file" ]; then
+    echo "Creating encrypted file: $encrypted_file"
+    mkdir -p "$(dirname "$encrypted_file")"
+    sops_encrypt_binary "$source_file" "$encrypted_file"
+    echo "✓ Created: $encrypted_file"
+    continue
+  fi
+
+  temp_decrypted="$TEMP_DIR/decrypted"
+  if sops_decrypt_binary "$encrypted_file" "$temp_decrypted"; then
+    if ! cmp -s "$source_file" "$temp_decrypted"; then
+      echo "Source file changed, updating encrypted version: $encrypted_file"
+      sops_encrypt_binary "$source_file" "$encrypted_file"
+      echo "✓ Updated: $encrypted_file"
     fi
-    
-    rm -f "$temp_decrypted"
-done
+  else
+    echo "Failed to decrypt $encrypted_file, recreating..."
+    sops_encrypt_binary "$source_file" "$encrypted_file"
+    echo "✓ Recreated: $encrypted_file"
+  fi
+
+  rm -f "$temp_decrypted"
+done < <(list_encrypted_files)
