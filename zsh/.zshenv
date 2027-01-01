@@ -16,6 +16,9 @@ export XDG_CONFIG_HOME=$HOME/.config
 export XDG_STATE_HOME=$HOME/.local/state
 export XDG_CACHE_HOME=$HOME/.cache
 
+# GLOBAL_RCS 無効で /etc/zprofile (path_helper) が走らないため明示する。
+# 古い kubectl 等が Homebrew 版より優先されないよう末尾に append する。
+export PATH="$PATH:/usr/local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$HOME/.local/share/mise/shims:$PATH"
 
@@ -51,6 +54,13 @@ export PATH="${KREW_ROOT}/bin:$PATH"
 # Docker Desktop は PATH を .bash_profile にしか追記しないため zsh 側はここで補う。
 # kubectl の symlink も含むので、mise / krew を優先させるため末尾に append する。
 [[ -d "$HOME/.docker/bin" ]] && export PATH="$PATH:$HOME/.docker/bin"
+
+### Rex ###
+# Rex 内では Rex が渡す REX_BIN_DIR を優先し、外ではアプリ同梱の CLI を使う。
+for _rex_bin in "$REX_BIN_DIR" "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"; do
+  [[ -d "$_rex_bin" ]] && export PATH="$PATH:$_rex_bin"
+done
+unset _rex_bin
 
 ### Python ###
 if [[ -f "$XDG_DATA_HOME/rye" ]]; then

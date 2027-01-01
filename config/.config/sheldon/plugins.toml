@@ -50,11 +50,8 @@ inline = 'eval "$(starship init zsh)"'
 inline = """
 export MISE_PYTHON_DEFAULT_PACKAGES_FILE="$XDG_CONFIG_HOME/mise/default-python-packages"
 export MISE_NODE_DEFAULT_PACKAGES_FILE="$XDG_CONFIG_HOME/mise/default-npm-packages"
-() {
-  local _cache="$XDG_CACHE_HOME/mise-activate.zsh"
-  [[ ! -f "$_cache" || "$(command -v mise)" -nt "$_cache" ]] && mise activate zsh >"$_cache"
-  source "$_cache"
-}
+# 出力に生成時の PATH が固定で入ることがあるため、キャッシュしない。
+eval "$(mise activate zsh)"
 """
 
 [plugins.sdkman]
