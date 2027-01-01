@@ -36,7 +36,7 @@ brew install stow sheldon
 mkdir -p $HOME/.config/ $HOME/.cache/ $HOME/.local/share/ $HOME/.local/state/
 
 # 3. Deploy dotfiles
-stow -t ~ --no-folding zsh bash config
+stow -t ~ --no-folding zsh bash config claude
 ```
 
 ## Directory Structure
@@ -46,28 +46,41 @@ dotfiles/
 ├── bash/
 │   ├── .bash_profile
 │   └── .bashrc
+├── claude/
+│   └── .claude/              # Claude Code config, hooks, scripts, skills
 ├── config/
 │   └── .config/
 │       ├── alacritty/        # Terminal emulator
 │       ├── fd/               # Fast file finder
 │       ├── gh-copilot/       # GitHub Copilot CLI
+│       ├── ghostty/          # Terminal emulator
 │       ├── git/              # Git configuration
+│       ├── herdr/            # Terminal workspace manager
 │       ├── lazygit/          # Terminal UI for git
 │       ├── mise/             # Development environment manager
+│       ├── npm/              # npm configuration
+│       ├── oc-go-cc/         # oc-go-cc proxy configuration
+│       ├── opencode/         # OpenCode configuration
+│       ├── rex/              # Rex keybindings
 │       ├── sheldon/          # Shell plugin manager
 │       ├── starship/         # Cross-shell prompt
 │       ├── tmux/             # Terminal multiplexer
+│       ├── totsuka/          # Task orchestrator configuration
+│       ├── vscode/           # VS Code settings
 │       ├── zed/              # Code editor
 │       └── zsh/              # Zsh configuration
 ├── scripts/
 │   ├── decrypt-files.sh      # Decrypt sensitive files
 │   ├── encrypt-files.sh      # Encrypt sensitive files
+│   ├── install-tmux-plugins.sh # Install tpm and tmux plugins
 │   ├── setup-sops-key.sh     # Setup SOPS encryption key
+│   ├── sops-common.sh        # Shared SOPS helpers
 │   ├── sync.sh               # Sync configuration files
 │   ├── ui-helpers.sh         # UI helper functions
 │   └── update-gitignore.sh   # Update gitignore automatically
 ├── zsh/
 │   └── .zshenv               # Zsh environment (must be in $HOME)
+├── AGENTS.md                 # Coding agent repository overview
 ├── CLAUDE.md                 # AI assistant instructions
 ├── Makefile                  # Installation automation
 └── README.md                 # This file

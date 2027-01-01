@@ -123,7 +123,6 @@
       }
     ],
     "fast": [
-      { "provider": "opencode-go", "model_id": "deepseek-v4-flash" },
       { "provider": "opencode-go", "model_id": "qwen3.6-plus" }
     ]
   },

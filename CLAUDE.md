@@ -22,7 +22,7 @@ make init
 - `make init`: 初期化（install-deps → install → vscode-setup → tmux-plugins）
 - `make sync`: 上流取得 + 3-way merge による衝突検出（scripts/sync.sh）
 - `make encrypt` / `make decrypt`: SOPS による機密ファイルの暗号/復号
-- `make install-check`: 必要ツールの存在確認
+- `make install-check`: `stow -n` によるシンボリックリンク展開のドライラン
 - `make tmux-plugins`: tpm 本体の clone と tmux.conf の `@plugin` 取得（`~/.config/tmux/plugins/` 配下、stow 対象外）
 
 ## アーキテクチャと構成
@@ -67,8 +67,8 @@ make init
 
 ## 機密ファイルの取り扱い
 
-- `git/config`, `claude/.claude/settings.json` は **SOPS+age で暗号化済み**（`.sops.yaml` 参照）
-- 復号鍵は `~/.config/sops/age/keys.txt`
+- `config/.config/git/config`, `config/.config/git/allowed_signers`, `claude/.claude/settings.json` は **SOPS+age で暗号化済み**（`.sops.yaml` / `encrypted-files.json` 参照）
+- 復号鍵（`SOPS_AGE_KEY`）は `scripts/setup-sops-key.sh` 経由で 1Password から取得
 - 暗号/復号は `make encrypt` / `make decrypt`（sops 直叩き禁止）
 - 復号後の平文を絶対にコミットしない（`.stowrc` で `*.encrypted` を除外しているが平文ファイル名は同名のため上書きに注意）
 - 1Password 連携: `claude/.claude/.env.tpl` に `op://` 参照を記述、`op run --env-file=...` で注入

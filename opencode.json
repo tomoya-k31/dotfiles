@@ -13,15 +13,11 @@
       "extensions": [".sh"]
     }
   },
-  "permission": {
-    "read": {
-      "*.encrypted": "deny",
-      "*.encrypted.*": "deny"
-    },
-    "edit": {
-      "*.encrypted": "deny",
-      "*.encrypted.*": "deny"
-    }
-  },
+  "permissions": [
+    { "action": "read", "resource": "*.encrypted", "effect": "deny" },
+    { "action": "read", "resource": "*.encrypted.*", "effect": "deny" },
+    { "action": "edit", "resource": "*.encrypted", "effect": "deny" },
+    { "action": "edit", "resource": "*.encrypted.*", "effect": "deny" }
+  ],
   "lsp": false
 }
