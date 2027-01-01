@@ -73,10 +73,30 @@ inline = """
 """
 
 [plugins.hishtory]
-inline = 'export PATH="$PATH:/Users/$(whoami)/.hishtory" && source "/Users/$(whoami)/.hishtory/config.zsh"'
+# config.zsh は読み込み時に hishtory を 3 回起動する (計約 45ms) ため、その間だけ関数で応答を肩代わりする。
+# 色: 1=TrueColor, 2=256色（結果が確実な端末のみ。他は本体に問い合わせる）。補完は Homebrew の site-functions/_hishtory が提供する。
+inline = """
+export PATH="$PATH:$HOME/.hishtory"
+hishtory() {
+  case "$1" in
+    getColorSupport)
+      case "$TERM:$COLORTERM" in
+        xterm-256color:truecolor) return 1 ;;
+        xterm-256color:|tmux-256color:) return 2 ;;
+        *) command hishtory "$@" ;;
+      esac ;;
+    config-get) [[ "$2" == enable-control-r ]] && echo true || command hishtory "$@" ;;
+    completion) ;;
+    *) command hishtory "$@" ;;
+  esac
+}
+source "$HOME/.hishtory/config.zsh"
+unfunction hishtory
+"""
 
 [plugins.vscode]
-inline = '[[ "$TERM_PROGRAM" == "vscode" ]] && source "$(code --locate-shell-integration-path zsh)"'
+# 自動注入済みなら、遅い code の起動 (約 0.1〜0.2 秒) を省く
+inline = '[[ "$TERM_PROGRAM" == "vscode" && -z "$VSCODE_SHELL_INTEGRATION" ]] && source "$(code --locate-shell-integration-path zsh)"'
 
 [plugins.bun]
 inline = """
