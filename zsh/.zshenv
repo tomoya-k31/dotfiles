@@ -57,7 +57,7 @@ export PATH="${KREW_ROOT}/bin:$PATH"
 
 ### Rex ###
 # Rex 内では Rex が渡す REX_BIN_DIR を優先し、外ではアプリ同梱の CLI を使う。
-for _rex_bin in "$REX_BIN_DIR" "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"; do
+for _rex_bin in "${REX_BIN_DIR:-}" "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"; do
   [[ -d "$_rex_bin" ]] && export PATH="$PATH:$_rex_bin"
 done
 unset _rex_bin
