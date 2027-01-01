@@ -13,13 +13,14 @@ When presenting the user with a choice (yes/no, A/B, multi-option) — **always*
 
 ## 実行シェルの前提（重要）
 - ユーザーの対話シェルは zsh。エージェントがコマンドを実行するシェルは非インタラクティブだが、
-  zsh は非インタラクティブでも **`.zshenv` を必ず読む**。その `.zshenv` で `mise activate` 済みなので、
+  zsh は非インタラクティブでも **`.zshenv` を必ず読む**。その `.zshenv` で `~/.local/share/mise/shims` を
+  `PATH` に追加済み（対話シェルでは `.zshrc` / `sheldon` 経由で `mise activate zsh` も有効化）なので、
   素の `node` / `python` / `go` / `bun` / `pnpm` 等が **そのまま mise 管理版に解決される**（`mise x --` プレフィックスは不要）。
   注意: `.zshrc` の alias・関数はインタラクティブ専用なので、これらは依然読み込まれない前提でよい。
 - 各 Bash 呼び出しは新規シェルが cwd で `.zshenv` を読み直すため、**コマンドの開始 cwd ごとに正しいプロジェクト版へ自動切り替え**される。
-- 例外: `mise activate` の解決はシェル起動時（フック）依存なので、**1 つのコマンド内で `cd` して別バージョンのプロジェクトへ移っても切り替わらない**。
+- 例外: 非インタラクティブシェルの `shims` や対話シェルの `mise activate` フックは、**1 つのコマンド内で `cd` して別バージョンの `[env]` 変数まで取り込む用途には向かない**。
   跨ぐ必要があるときは、対象ディレクトリで別 Bash 呼び出しにするか、その箇所だけ `mise x -- <cmd>` を使う。
-- `mise.toml` の `[env]` 変数も同じくフック解決依存。env が必要な作業を跨ぎ `cd` で行う場合は `mise x --` を使う。
+- `mise.toml` の `[env]` 変数は `mise activate` フック依存（非インタラクティブの `shims` では読まれない）。`[env]` が必要な作業は `mise x --` を使う。
 - `mise` バイナリ自体は PATH 上にある前提でよい（確認のための `which mise` は不要）。
 
 ## OS / ディレクトリ
@@ -28,7 +29,7 @@ When presenting the user with a choice (yes/no, A/B, multi-option) — **always*
 
 ## mise（バージョン管理）
 - 言語/ツールバージョンは mise 管理。`asdf` / `nvm` ではない（毎回の確認不要）。
-- 実行は基本そのまま素のコマンドでよい（`.zshenv` の `mise activate` が cwd ベースで解決）。明示的に別バージョンを当てたいときだけ `mise x node@22 -- node ...` のように `mise x -- <cmd>` を使う。
+- 実行は基本そのまま素のコマンドでよい（`.zshenv` の `shims` / `.zshrc` の `mise activate` が cwd ベースで解決）。明示的に別バージョンを当てたいときだけ `mise x node@22 -- node ...` のように `mise x -- <cmd>` を使う。
 - **設定はディレクトリ単位**。mise は cwd から親方向へ辿って設定を発見・マージし、cwd に近いものを優先：
   - グローバル: `~/.config/mise/config.toml`
   - プロジェクト: 各ディレクトリの `mise.toml` / `.mise.toml`（git 管理外の上書きは `mise.local.toml`）

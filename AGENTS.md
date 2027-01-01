@@ -8,11 +8,12 @@ GNU Stow-based dotfiles manager with full XDG Base Directory support. macOS only
 
 | Command | What it does |
 |---------|-------------|
-| `make init` | Full setup: install deps (stow, sheldon) → stow dotfiles → VS Code symlink |
+| `make init` | Full setup: install deps (stow, sheldon) → stow dotfiles → VS Code symlink → tmux plugins |
 | `make install` | Stow dotfiles only (deps must already be installed) |
 | `make install-check` | Dry-run: preview what stow would do |
 | `make unstow` | Remove all symlinks created by stow |
 | `make vscode-setup` | Create VS Code settings symlink (macOS only) |
+| `make tmux-plugins` | Install tpm and tmux plugins declared in `tmux.conf` |
 
 Stow packages (4): `zsh`, `bash`, `config`, `claude`. Target is `~`. Uses `--no-folding --adopt`.
 
@@ -25,8 +26,9 @@ Stow packages (4): `zsh`, `bash`, `config`, `claude`. Target is `~`. Uses `--no-
 
 ## Encrypted files (SOPS + age)
 
-Two files are encrypted with SOPS (age key in `.sops.yaml`):
+Three files are encrypted with SOPS (age key in `.sops.yaml`, private key retrieved from 1Password via `scripts/setup-sops-key.sh`):
 - `config/.config/git/config` — contains personal git config (signing key, user info)
+- `config/.config/git/allowed_signers` — SSH allowed signers for git commit verification
 - `claude/.claude/settings.json` — Claude Code settings
 
 | Command | What it does |

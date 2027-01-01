@@ -6,8 +6,8 @@ TPM_REPO="https://github.com/tmux-plugins/tpm.git"
 TPM_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/tmux/plugins/tpm"
 
 if ! command -v tmux >/dev/null 2>&1; then
-    echo "Error: tmux not found in PATH" >&2
-    exit 1
+  echo "Error: tmux not found in PATH" >&2
+  exit 1
 fi
 
 # tpm 本体。tmux.conf 末尾の `run '${XDG_CONFIG_HOME}/tmux/plugins/tpm/tpm'` が読む。
@@ -15,8 +15,8 @@ fi
 # 中身のファイルだけが symlink）なので、ここで clone する。
 # 既にある場合は触らない。tpm 自体の更新は `prefix + U` などで明示的に行う。
 if [ ! -d "$TPM_PATH" ]; then
-    echo "Cloning tpm into $TPM_PATH..."
-    git clone "$TPM_REPO" "$TPM_PATH"
+  echo "Cloning tpm into $TPM_PATH..."
+  git clone "$TPM_REPO" "$TPM_PATH"
 fi
 
 # tpm はプラグインの clone 先を tmux のグローバル環境変数 TMUX_PLUGIN_MANAGER_PATH から
@@ -31,8 +31,8 @@ fi
 SOCKET_DIR="$(mktemp -d /tmp/dotfiles-tpm.XXXXXX)"
 
 cleanup() {
-    TMUX_TMPDIR="$SOCKET_DIR" tmux kill-server 2>/dev/null || true
-    rm -rf "$SOCKET_DIR"
+  TMUX_TMPDIR="$SOCKET_DIR" tmux kill-server 2>/dev/null || true
+  rm -rf "$SOCKET_DIR"
 }
 trap cleanup EXIT
 

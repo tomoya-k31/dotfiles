@@ -26,23 +26,27 @@ alias https='http --default-scheme=https'
 
 # ai tools
 # Read .env.tpl (Dev vault only) via the agent op wrapper (service account token from
-# Keychain, falls back to the app prompt if missing); the token is not passed to claude.
-alias cc='~/.claude/bin/op run --no-masking --env-file=$HOME/.claude/.env.tpl -- env -u OP_SERVICE_ACCOUNT_TOKEN claude'
+# Keychain, falls back to the app prompt if missing); the token is not passed to the target command.
+_cc_op_run() {
+  ~/.claude/bin/op run --no-masking --env-file="$HOME/.claude/.env.tpl" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
+}
+
+alias cc='_cc_op_run claude'
 alias cc-yolo='cc --enable-auto-mode'
 alias cc-discord='cc --channels plugin:discord@claude-plugins-official --dangerously-skip-permissions'
 alias claude-yolo='claude --enable-auto-mode'
 alias cc-alt='CLAUDE_CONFIG_DIR="$HOME/.claude-alt" cc --enable-auto-mode'
 
-# oc-go-cc
+# oc-go-cc (port 3456 matches config/.config/oc-go-cc/config.json)
 cc-go() {
   (
     local started=0
     if [[ "$(oc-go-cc status 2>&1)" == *"not running"* ]]; then
-      op run --no-masking --env-file=$HOME/.claude/.env.tpl -- oc-go-cc serve -b || exit 1
+      _cc_op_run oc-go-cc serve -b || exit 1
       started=1
     fi
     trap '(( started )) && oc-go-cc stop >/dev/null 2>&1' EXIT INT TERM
     ANTHROPIC_BASE_URL=http://127.0.0.1:3456 ANTHROPIC_AUTH_TOKEN=unused \
-      op run --no-masking --env-file=$HOME/.claude/.env.tpl -- claude "$@"
+      _cc_op_run claude "$@"
   )
 }

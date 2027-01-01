@@ -7,35 +7,45 @@ if [[ -z "$TARGET" ]]; then
   exit 1
 fi
 
-CACHE_FILE=/tmp/claude/statusline-usage-cache.json
+# Shared with claude/.claude/statusline.sh
+CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 CACHE_MAX_AGE=300
 
 is_claude_code_pane() {
-  local pid p child
-  local -a frontier=() next=() all=()
+  local pid
   pid=$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null)
-  [ -z "$pid" ] && return 1
-  frontier=("$pid")
-  all=("$pid")
-  while [ "${#frontier[@]}" -gt 0 ]; do
-    next=()
-    for p in "${frontier[@]}"; do
-      while IFS= read -r child; do
-        [ -n "$child" ] && {
-          next+=("$child")
-          all+=("$child")
+  [ -n "$pid" ] || return 1
+  ps -eo pid=,ppid=,args= 2>/dev/null | awk -v root="$pid" '
+    {
+      pid = $1
+      ppid = $2
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+/, "")
+      args[pid] = $0
+      children[ppid] = children[ppid] " " pid
+    }
+    END {
+      q[1] = root
+      seen[root] = 1
+      head = 1
+      tail = 1
+      found = 0
+      while (head <= tail) {
+        cur = q[head++]
+        if (args[cur] ~ /(^|\/| )claude($| |[^a-zA-Z0-9_-])/) {
+          found = 1
+          break
         }
-      done < <(pgrep -P "$p" 2>/dev/null)
-    done
-    frontier=("${next[@]:-}")
-    [ -z "${frontier[0]:-}" ] && break
-  done
-  for p in "${all[@]}"; do
-    if ps -o args= -p "$p" 2>/dev/null | grep -qE '(^|/| )claude($| |[^a-zA-Z0-9_-])'; then
-      return 0
-    fi
-  done
-  return 1
+        n = split(children[cur], ch, " ")
+        for (i = 1; i <= n; i++) {
+          if (ch[i] != "" && !(ch[i] in seen)) {
+            seen[ch[i]] = 1
+            q[++tail] = ch[i]
+          }
+        }
+      }
+      exit (found ? 0 : 1)
+    }
+  '
 }
 
 get_current_pct_from_cache() {
@@ -67,7 +77,7 @@ i=0
 skipped=0
 last_state="init"
 while true; do
-  for n in $(seq 0 9); do
+  for ((n = 0; n < 10; n++)); do
     b=$(printf '%*s' "$n" '' | tr ' ' '█')
     e=$(printf '%*s' "$((9 - n))" '' | tr ' ' '░')
     printf '\033[H\033[35m▶\033[0m keepalive [%s%s] %2ds/10  sent: %d  skipped: %d  [%s]\033[J' "$b" "$e" "$n" "$i" "$skipped" "$last_state"

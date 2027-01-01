@@ -1,62 +1,64 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-DIFF_DIR="$PROJECT_ROOT/.diff"
-
-# Load UI helpers for colored output
+# shellcheck source=sops-common.sh
+source "$SCRIPT_DIR/sops-common.sh"
+# shellcheck source=ui-helpers.sh
 source "$SCRIPT_DIR/ui-helpers.sh"
-
-# Make SOPS_AGE_KEY available for sops -d calls in this script
-# (snapshot_prepull_state and the Phase 3 HEAD-vs-current diff).
+# shellcheck source=setup-sops-key.sh
 source "$SCRIPT_DIR/setup-sops-key.sh"
 
-BACKUP_DIR=""
+DIFF_DIR="$PROJECT_ROOT/.diff"
+TMP_ROOT=""
 cleanup() {
-  [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ] && rm -rf "$BACKUP_DIR"
+  [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT"
   return 0
 }
 trap cleanup EXIT INT TERM
 
+cd "$PROJECT_ROOT"
+
 # Snapshot ours (current source) and ancestor (decrypt of pre-pull encrypted) so
 # check_conflicts can run a 3-way merge after decrypt-files.sh overwrites source.
 snapshot_prepull_state() {
-  BACKUP_DIR=$(mktemp -d)
+  local source_path encrypted_path source_file encrypted_file ours_path ancestor_path
   while IFS='|' read -r source_path encrypted_path; do
     source_file="$PROJECT_ROOT/$source_path"
     encrypted_file="$PROJECT_ROOT/$encrypted_path"
 
     if [ -f "$source_file" ]; then
-      ours_path="$BACKUP_DIR/ours/$source_path"
+      ours_path="$TMP_ROOT/ours/$source_path"
       mkdir -p "$(dirname "$ours_path")"
       cp "$source_file" "$ours_path"
     fi
 
     if [ -f "$encrypted_file" ]; then
-      ancestor_path="$BACKUP_DIR/ancestor/$source_path"
+      ancestor_path="$TMP_ROOT/ancestor/$source_path"
       mkdir -p "$(dirname "$ancestor_path")"
-      sops -d --input-type binary --output-type binary "$encrypted_file" \
-        >"$ancestor_path" 2>/dev/null || rm -f "$ancestor_path"
+      sops_decrypt_binary "$encrypted_file" "$ancestor_path" || rm -f "$ancestor_path"
     fi
-  done < <(jq -r '.[] | "\(.source)|\(.encrypted)"' "$PROJECT_ROOT/encrypted-files.json")
+  done < <(list_encrypted_files)
 }
 
 # 3-way merge using snapshots from snapshot_prepull_state:
-#   ours     = $BACKUP_DIR/ours/<path>      (pre-pull source)
-#   ancestor = $BACKUP_DIR/ancestor/<path>  (decrypt of pre-pull encrypted)
-#   theirs   = $PROJECT_ROOT/<path>         (post-pull source written by decrypt-files.sh)
+#   ours     = $TMP_ROOT/ours/<path>      (pre-pull source)
+#   ancestor = $TMP_ROOT/ancestor/<path>  (decrypt of pre-pull encrypted)
+#   theirs   = $PROJECT_ROOT/<path>       (post-pull source written by decrypt-files.sh)
 check_conflicts() {
   print_step "Conflict Check" "3-way merge against pre-pull snapshot"
 
+  rm -rf "$DIFF_DIR"
   mkdir -p "$DIFF_DIR"
   local conflicts_found=false
+  local source_path encrypted_path source_file ours_file ancestor_file
+  local ours_changed theirs_changed safe_name diff_file ours_snapshot
 
   while IFS='|' read -r source_path encrypted_path; do
     source_file="$PROJECT_ROOT/$source_path"
-    ours_file="$BACKUP_DIR/ours/$source_path"
-    ancestor_file="$BACKUP_DIR/ancestor/$source_path"
+    ours_file="$TMP_ROOT/ours/$source_path"
+    ancestor_file="$TMP_ROOT/ancestor/$source_path"
 
     if [ ! -f "$source_file" ]; then
       continue
@@ -64,7 +66,8 @@ check_conflicts() {
 
     print_file_processed "$source_path"
 
-    local ours_changed=false theirs_changed=false
+    ours_changed=false
+    theirs_changed=false
     if [ -f "$ours_file" ]; then
       if [ -f "$ancestor_file" ]; then
         cmp -s "$ours_file" "$ancestor_file" || ours_changed=true
@@ -84,7 +87,6 @@ check_conflicts() {
         continue
       fi
 
-      local safe_name diff_file ours_snapshot
       safe_name=$(echo "$source_path" | tr '/' '_')
       diff_file="$DIFF_DIR/$safe_name.diff"
       ours_snapshot="$DIFF_DIR/$safe_name.ours"
@@ -104,15 +106,21 @@ check_conflicts() {
     else
       print_no_conflicts "$source_path"
     fi
-  done < <(jq -r '.[] | "\(.source)|\(.encrypted)"' "$PROJECT_ROOT/encrypted-files.json")
+  done < <(list_encrypted_files)
 
-  [ "$conflicts_found" = false ]
+  if [ "$conflicts_found" = false ]; then
+    rmdir "$DIFF_DIR" 2>/dev/null || true
+    return 0
+  fi
+  return 1
 }
 
-if [ ! -f "$PROJECT_ROOT/encrypted-files.json" ]; then
+if ! require_encrypted_manifest 2>/dev/null; then
   print_error "encrypted-files.json not found"
   exit 1
 fi
+
+TMP_ROOT=$(mktemp -d)
 
 print_header "Sync with 3-way Merge Logic"
 
@@ -121,6 +129,10 @@ print_git_fetch
 git fetch origin
 
 current_branch=$(git branch --show-current)
+if [ -z "$current_branch" ]; then
+  print_error "Detached HEAD state is not supported by sync"
+  exit 1
+fi
 
 has_remote_updates=false
 has_local_changes=false
@@ -144,7 +156,6 @@ fi
 
 print_phase "2" "Remote Update Processing"
 if [ "$has_remote_updates" = true ]; then
-
   print_step "2.0" "Snapshotting pre-pull state"
   snapshot_prepull_state
 
@@ -164,10 +175,8 @@ if [ "$has_remote_updates" = true ]; then
   fi
 
   print_step "2.1" "Decrypting updated files"
-  # Use existing decrypt script to update source files
   "$SCRIPT_DIR/decrypt-files.sh"
 
-  # Check for conflicts
   if ! check_conflicts; then
     print_error "Conflicts detected. Please resolve manually."
     if [ "$has_local_changes" = true ]; then
@@ -176,13 +185,13 @@ if [ "$has_remote_updates" = true ]; then
     exit 1
   fi
 
-  # Restore stashed changes if any
   if [ "$has_local_changes" = true ]; then
     print_git_unstash
     if git stash pop; then
       print_success "Local changes restored successfully"
     else
-      print_warning "Failed to restore local changes. Check git stash list."
+      print_error "Failed to restore stashed changes cleanly. Resolve conflicts and check 'git stash list' before re-running sync."
+      exit 1
     fi
   fi
 else
@@ -208,11 +217,11 @@ while IFS='|' read -r source_path encrypted_path; do
 
   # Show source-level diff (HEAD encrypted decrypted vs current source).
   if [ -f "$source_file" ]; then
-    head_encrypted=$(mktemp)
-    head_decrypted=$(mktemp)
+    head_encrypted="$TMP_ROOT/head_encrypted"
+    head_decrypted="$TMP_ROOT/head_decrypted"
     if ! git show "HEAD:$encrypted_path" >"$head_encrypted" 2>/dev/null; then
       print_info "  (new file: no HEAD version to diff against)"
-    elif ! sops -d --input-type binary --output-type binary "$head_encrypted" >"$head_decrypted" 2>/dev/null; then
+    elif ! sops_decrypt_binary "$head_encrypted" "$head_decrypted"; then
       print_warning "  (failed to decrypt HEAD version; skipping diff)"
     else
       diff -u --label "HEAD/$source_path" --label "current/$source_path" \
@@ -223,7 +232,7 @@ while IFS='|' read -r source_path encrypted_path; do
 
   git add "$encrypted_file"
   any_changed=true
-done < <(jq -r '.[] | "\(.source)|\(.encrypted)"' "$PROJECT_ROOT/encrypted-files.json")
+done < <(list_encrypted_files)
 
 if [ "$any_changed" = false ]; then
   print_info "No local updates detected"
@@ -232,7 +241,7 @@ fi
 print_completion "Sync"
 
 # Show any diff files that were created
-if [ -d "$DIFF_DIR" ] && [ "$(ls -A "$DIFF_DIR")" ]; then
+if [ -d "$DIFF_DIR" ] && [ -n "$(ls -A "$DIFF_DIR")" ]; then
   print_separator
   print_warning "Conflict diff files created:"
   ls -la "$DIFF_DIR"

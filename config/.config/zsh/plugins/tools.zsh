@@ -1,4 +1,4 @@
 ## Tools
 
 # Load 1Password plugins
-source ~/.config/op/plugins.sh
+[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/op/plugins.sh" ]] && source "${XDG_CONFIG_HOME:-$HOME/.config}/op/plugins.sh"

@@ -69,7 +69,6 @@
 
   // ----------------Claude Code-------------------
   "claudeCode.selectedModel": "default",
-  "claude-code.selectedModel": "default",
   "claudeCode.preferredLocation": "panel",
   "claudeCode.useTerminal": true,
 

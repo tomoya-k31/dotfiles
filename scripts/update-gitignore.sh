@@ -1,42 +1,67 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-GITIGNORE_FILE="$PROJECT_ROOT/.gitignore"
-JSON_FILE="$PROJECT_ROOT/encrypted-files.json"
+# shellcheck source=sops-common.sh
+source "$SCRIPT_DIR/sops-common.sh"
 
+GITIGNORE_FILE="$PROJECT_ROOT/.gitignore"
 SECTION_START="## Encrypted files - managed by encrypted-files.json ##"
 SECTION_END="## End encrypted files ##"
 
-if [ ! -f "$JSON_FILE" ]; then
-  echo "Error: encrypted-files.json not found" >&2
-  exit 1
-fi
+require_encrypted_manifest
 
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+tmp_out=$(mktemp)
+tmp_entries=$(mktemp)
+trap 'rm -f "$tmp_out" "$tmp_entries"' EXIT
+
+jq -r '.[].source' "$ENCRYPTED_MANIFEST" >"$tmp_entries"
 
 if [ -f "$GITIGNORE_FILE" ]; then
-  awk -v start="$SECTION_START" -v end="$SECTION_END" '
-        $0 == start { skip = 1; next }
-        skip && $0 == end { skip = 0; next }
-        !skip
-    ' "$GITIGNORE_FILE" >"$tmp"
+  awk -v start="$SECTION_START" -v end="$SECTION_END" -v entries_file="$tmp_entries" '
+    function print_entries(  line) {
+      while ((getline line < entries_file) > 0) {
+        print line
+      }
+      close(entries_file)
+    }
+    $0 == start {
+      print start
+      print_entries()
+      skip = 1
+      replaced = 1
+      next
+    }
+    skip && $0 == end {
+      print end
+      skip = 0
+      next
+    }
+    !skip {
+      print
+    }
+    END {
+      if (!replaced) {
+        if (NR > 0) {
+          print ""
+        }
+        print start
+        print_entries()
+        print end
+      }
+    }
+  ' "$GITIGNORE_FILE" >"$tmp_out"
+else
+  {
+    echo "$SECTION_START"
+    cat "$tmp_entries"
+    echo "$SECTION_END"
+  } >"$tmp_out"
 fi
 
-if [ -s "$tmp" ] && [ "$(tail -c1 "$tmp" | wc -l)" -eq 0 ]; then
-  printf '\n' >>"$tmp"
-fi
-
-{
-  echo "$SECTION_START"
-  jq -r '.[].source' "$JSON_FILE"
-  echo "$SECTION_END"
-} >>"$tmp"
-
-mv "$tmp" "$GITIGNORE_FILE"
+mv "$tmp_out" "$GITIGNORE_FILE"
+rm -f "$tmp_entries"
 trap - EXIT
 
 echo ".gitignore updated with encrypted files from encrypted-files.json"
