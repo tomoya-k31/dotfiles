@@ -46,13 +46,57 @@ md_highlight() {
     --color=always --style=plain --paging=never
 }
 
-# Fetch the full prompt text for (session_id, ts), copy it to the clipboard,
-# and show a brief confirmation. Shared by the 3-stage flow and search mode.
-copy_prompt_by_session_ts() {
-  local session="$1" ts="$2"
-  local session_esc ts_esc sql full bytes
-  session_esc=$(sql_esc "$session")
-  ts_esc=$(sql_esc "$ts")
+# Shared SQL snippet for flattening multiline prompts to single-line TSV previews.
+SINGLE_LINE_PROMPT_SQL="regexp_replace(replace(prompt, chr(9), ' '), chr(10) || '|' || chr(13), ' ⏎ ', 'g')"
+
+# Shared jq helper to shorten $HOME paths (~/.../parent/repo).
+# shellcheck disable=SC2016
+ABBREV_CWD_JQ='
+  def abbrev_cwd:
+    (if ($home | length) > 0 and (. == $home or startswith($home + "/"))
+       then "~" + .[$home | length :]
+       else . end) as $h
+    | ($h | split("/")) as $parts
+    | (if ($parts[0] // "") == "~" then "~" else "" end) as $prefix
+    | ($parts[1:]) as $segs
+    | if ($segs | length) <= 2 then $h
+      else $prefix + "/.../" + ($segs[-2:] | join("/"))
+      end;
+'
+
+# Build AND-joined SQL filter clauses for space-separated query terms.
+# mode: "stage1" | "search" | "prompt"
+build_term_where() {
+  local mode="$1" query="${2:-}"
+  local where="" term t terms=()
+  read -ra terms <<<"$query"
+  for term in ${terms[@]+"${terms[@]}"}; do
+    t=$(sql_esc "$term")
+    case "$mode" in
+    stage1)
+      where+="
+  AND (contains(lower(cwd), lower('${t}'))
+       OR cwd IN (SELECT cwd FROM events WHERE event = 'user_prompt'
+                  AND contains(lower(prompt), lower('${t}'))))"
+      ;;
+    search)
+      where+="
+  AND (contains(lower(prompt), lower('${t}'))
+       OR contains(lower(coalesce(cwd, '')), lower('${t}')))"
+      ;;
+    prompt)
+      where+=" AND contains(lower(prompt), lower('${t}'))"
+      ;;
+    esac
+  done
+  printf '%s' "$where"
+}
+
+# Fetch the full prompt text for (session_id, ts) from DuckDB.
+fetch_prompt_text() {
+  local session_esc ts_esc sql
+  session_esc=$(sql_esc "$1")
+  ts_esc=$(sql_esc "$2")
   sql=$(
     cat <<SQL
 SELECT prompt FROM events
@@ -62,7 +106,21 @@ WHERE session_id = '${session_esc}'
 LIMIT 1;
 SQL
   )
-  full=$(printf '%s\n' "$sql" | duck_json | jq -r '.[0].prompt // ""')
+  printf '%s\n' "$sql" | duck_json | jq -r '.[0].prompt // empty'
+}
+
+preview_prompt() {
+  local text
+  text=$(fetch_prompt_text "$1" "$2")
+  printf '%s\n' "${text:-_(not found)_}" | md_highlight
+}
+
+# Fetch the full prompt text for (session_id, ts), copy it to the clipboard,
+# and show a brief confirmation. Shared by the 3-stage flow and search mode.
+copy_prompt_by_session_ts() {
+  local session="$1" ts="$2"
+  local full bytes
+  full=$(fetch_prompt_text "$session" "$ts")
   if [[ -z "$full" ]]; then
     printf 'prompt-history:failed to fetch full prompt for ts=%s\n' "$ts" >&2
     exit 1
@@ -114,15 +172,8 @@ fzf_common_opts=(
 # 「完全 cwd に含まれる」または「その cwd の user_prompt 本文に含まれる」
 # cwd だけに絞る（AND・大小無視）。fzf の change:reload から呼ばれる。
 stage1_lines() {
-  local where="" term t stage1_sql terms=()
-  read -ra terms <<<"${1:-}"
-  for term in ${terms[@]+"${terms[@]}"}; do
-    t=$(sql_esc "$term")
-    where+="
-  AND (contains(lower(cwd), lower('${t}'))
-       OR cwd IN (SELECT cwd FROM events WHERE event = 'user_prompt'
-                  AND contains(lower(prompt), lower('${t}'))))"
-  done
+  local where stage1_sql
+  where=$(build_term_where stage1 "${1:-}")
   stage1_sql=$(
     cat <<SQL
 SELECT
@@ -138,36 +189,21 @@ SQL
   )
   # 表示行は「整形済み1列 ＋ TAB ＋ 完全cwd」に。fzf は1列目のみ表示し、
   # 選択時は2列目（隠し列）から完全 cwd を取り出す。
-  # 短縮ルール: $HOME を "~" に置換 → セグメント数 ≤ 2 はそのまま、それ以外は
-  # 末尾2セグメントだけ残して中間を "..." に圧縮（例: ~/a/b/c/d → ~/.../c/d）。
-  printf '%s\n' "$stage1_sql" | duck_json | jq -r --arg home "$HOME" '
-    def abbrev_cwd:
-      (if ($home | length) > 0 and (. == $home or startswith($home + "/"))
-         then "~" + .[$home | length :]
-         else . end) as $h
-      | ($h | split("/")) as $parts
-      | (if ($parts[0] // "") == "~" then "~" else "" end) as $prefix
-      | ($parts[1:]) as $segs
-      | if ($segs | length) <= 2 then $h
-        else $prefix + "/.../" + ($segs[-2:] | join("/"))
-        end;
+  printf '%s\n' "$stage1_sql" | duck_json | jq -r --arg home "$HOME" "${ABBREV_CWD_JQ}"'
     .[] | [(.cwd | abbrev_cwd), (.prompts|tostring), (.sessions|tostring), .last_active, .cwd] | @tsv
   ' | awk -F'\t' '
     BEGIN {
       hdr[1] = "cwd"; hdr[2] = "prompts"; hdr[3] = "sessions"; hdr[4] = "last_active"
       for (i = 1; i <= 4; i++) w[i] = length(hdr[i])
     }
-    # pass 1: 全行を保持しつつ列幅を測る（ヘッダ文字列も対象）
     { rows[NR] = $0
       for (i = 1; i <= 4; i++) {
         L = length($i); if (L > w[i]) w[i] = L
       }
     }
     END {
-      # ヘッダ行（fzf 側で --header-lines=1 として扱う）
       printf "%-*s  %*s  %*s  %-*s\n", \
         w[1], hdr[1], w[2], hdr[2], w[3], hdr[3], w[4], hdr[4]
-      # データ行: 1〜4列目を整形、5列目（完全cwd）は TAB 区切りで隠し保持
       for (n = 1; n <= NR; n++) {
         split(rows[n], f, "\t")
         printf "%-*s  %*s  %*s  %-*s\t%s\n", \
@@ -180,37 +216,21 @@ SQL
 # プロンプト本文または完全 cwd に含まれる user_prompt だけに絞る（AND・大小無視）。
 # fzf は非表示列を検索しないため、全文検索は SQL 側で行う。
 search_lines() {
-  local where="" term t search_sql terms=()
-  read -ra terms <<<"${1:-}"
-  for term in ${terms[@]+"${terms[@]}"}; do
-    t=$(sql_esc "$term")
-    where+="
-  AND (contains(lower(prompt), lower('${t}'))
-       OR contains(lower(coalesce(cwd, '')), lower('${t}')))"
-  done
+  local where search_sql
+  where=$(build_term_where search "${1:-}")
   search_sql=$(
     cat <<SQL
 SELECT
     ts,
     cwd,
     session_id,
-    LEFT(regexp_replace(prompt, chr(10) || '|' || chr(13), ' ⏎ ', 'g'), 200) AS preview
+    LEFT(${SINGLE_LINE_PROMPT_SQL}, 200) AS preview
 FROM events
 WHERE event = 'user_prompt'${where}
 ORDER BY ts DESC;
 SQL
   )
-  printf '%s\n' "$search_sql" | duck_json | jq -r --arg home "$HOME" '
-    def abbrev_cwd:
-      (if ($home | length) > 0 and (. == $home or startswith($home + "/"))
-         then "~" + .[$home | length :]
-         else . end) as $h
-      | ($h | split("/")) as $parts
-      | (if ($parts[0] // "") == "~" then "~" else "" end) as $prefix
-      | ($parts[1:]) as $segs
-      | if ($segs | length) <= 2 then $h
-        else $prefix + "/.../" + ($segs[-2:] | join("/"))
-        end;
+  printf '%s\n' "$search_sql" | duck_json | jq -r --arg home "$HOME" "${ABBREV_CWD_JQ}"'
     .[] | [.ts, ((.cwd // "") | abbrev_cwd), (.session_id[0:8]), .preview, .session_id] | @tsv
   '
 }
@@ -229,12 +249,8 @@ __search)
   ;;
 __preview_cwd)
   cwd_esc=$(sql_esc "${2:-}")
-  # クエリ ($3) があれば、各語を含むプロンプトだけを「最新5件」に出す。
-  kw_where=""
-  read -ra terms <<<"${3:-}"
-  for term in ${terms[@]+"${terms[@]}"}; do
-    kw_where+=" AND contains(lower(prompt), lower('$(sql_esc "$term")'))"
-  done
+  kw_query="${3:-}"
+  kw_where=$(build_term_where prompt "$kw_query")
   sql=$(
     cat <<SQL
 SELECT
@@ -244,7 +260,7 @@ SELECT
     MIN(ts) AS first_ts,
     MAX(ts) AS last_ts,
     (SELECT string_agg(
-        '• ' || regexp_replace(prompt, chr(10) || '|' || chr(13), ' ⏎ ', 'g'),
+        '• ' || ${SINGLE_LINE_PROMPT_SQL},
         chr(10) || chr(10))
      FROM (SELECT prompt FROM events
            WHERE cwd = '${cwd_esc}' AND event = 'user_prompt'${kw_where}
@@ -254,14 +270,14 @@ WHERE cwd = '${cwd_esc}'
 GROUP BY cwd;
 SQL
   )
-  printf '%s\n' "$sql" | duck_json | jq -r '
+  printf '%s\n' "$sql" | duck_json | jq -r --arg kw "$kw_query" '
 .[] | "**cwd:**      \(.cwd)
 **sessions:** \(.sessions)
 **prompts:**  \(.prompts)
 **first:**    \(.first_ts)
 **last:**     \(.last_ts)
 
-### latest 5 prompts'"$([[ -n $kw_where ]] && printf ' matching: %s' "$3")"'
+### latest 5 prompts" + (if ($kw | length) > 0 then " matching: " + $kw else "" end) + "
 
 \(.recent // "_(none)_")"' | md_highlight
   exit 0
@@ -297,33 +313,11 @@ SQL
   exit 0
   ;;
 __preview_prompt)
-  session_esc=$(sql_esc "${PHIST_SEL_SESSION:?PHIST_SEL_SESSION not set}")
-  ts_esc=$(sql_esc "${2:-}")
-  sql=$(
-    cat <<SQL
-SELECT prompt FROM events
-WHERE session_id = '${session_esc}'
-  AND ts = '${ts_esc}'
-  AND event = 'user_prompt'
-LIMIT 1;
-SQL
-  )
-  printf '%s\n' "$sql" | duck_json | jq -r '.[0].prompt // "_(not found)_"' | md_highlight
+  preview_prompt "${PHIST_SEL_SESSION:?PHIST_SEL_SESSION not set}" "${2:-}"
   exit 0
   ;;
 __preview_prompt_global)
-  session_esc=$(sql_esc "${2:-}")
-  ts_esc=$(sql_esc "${3:-}")
-  sql=$(
-    cat <<SQL
-SELECT prompt FROM events
-WHERE session_id = '${session_esc}'
-  AND ts = '${ts_esc}'
-  AND event = 'user_prompt'
-LIMIT 1;
-SQL
-  )
-  printf '%s\n' "$sql" | duck_json | jq -r '.[0].prompt // "_(not found)_"' | md_highlight
+  preview_prompt "${2:-}" "${3:-}"
   exit 0
   ;;
 esac
@@ -391,8 +385,8 @@ if [[ "${1:-}" == "search" ]]; then
     --bind="change:reload(\"$PHIST_SCRIPT\" __search {q})" \
     --preview="\"$PHIST_SCRIPT\" __preview_prompt_global {5} {1}" || true)
   [[ -z "$sel" ]] && exit 0
-  TS=$(printf '%s' "$sel" | awk -F"$TAB" '{print $1}')
-  SESSION=$(printf '%s' "$sel" | awk -F"$TAB" '{print $5}')
+  TS=${sel%%"$TAB"*}
+  SESSION=${sel##*"$TAB"}
   copy_prompt_by_session_ts "$SESSION" "$TS"
   exit 0
 fi
@@ -410,7 +404,7 @@ sel=$(stage1_lines "" | fzf \
   --bind="change:reload(\"$PHIST_SCRIPT\" __stage1 {q})" \
   --preview="\"$PHIST_SCRIPT\" __preview_cwd {2} {q}" || true)
 [[ -z "$sel" ]] && exit 0
-CWD=$(printf '%s' "$sel" | awk -F"$TAB" '{print $2}')
+CWD=${sel#*"$TAB"}
 cwd_esc=$(sql_esc "$CWD")
 
 # ────── Stage 2: session ──────
@@ -436,7 +430,7 @@ sel=$(printf '%s\n' "$stage2_lines" | fzf \
   --header='started │ prompts │ events │ session_id' \
   --preview="\"$PHIST_SCRIPT\" __preview_session {1}" || true)
 [[ -z "$sel" ]] && exit 0
-SESSION=$(printf '%s' "$sel" | awk -F"$TAB" '{print $1}')
+SESSION=${sel%%"$TAB"*}
 session_esc=$(sql_esc "$SESSION")
 export PHIST_SEL_SESSION="$SESSION"
 
@@ -445,7 +439,7 @@ stage3_sql=$(
   cat <<SQL
 SELECT
     ts,
-    LEFT(regexp_replace(prompt, chr(10) || '|' || chr(13), ' ⏎ ', 'g'), 240) AS preview
+    LEFT(${SINGLE_LINE_PROMPT_SQL}, 240) AS preview
 FROM events
 WHERE session_id = '${session_esc}'
   AND event = 'user_prompt'
@@ -461,5 +455,5 @@ sel=$(printf '%s\n' "$stage3_lines" | fzf \
   --header='Enter = copy to clipboard' \
   --preview="\"$PHIST_SCRIPT\" __preview_prompt {1}" || true)
 [[ -z "$sel" ]] && exit 0
-TS=$(printf '%s' "$sel" | awk -F"$TAB" '{print $1}')
+TS=${sel%%"$TAB"*}
 copy_prompt_by_session_ts "$SESSION" "$TS"
