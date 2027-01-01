@@ -25,4 +25,4 @@ alias la='ls -A'
 alias l='ls -CF'
 alias vi='vim'
 
-source "$HOME/.local/share/cargo/env"
+[ -f "$HOME/.local/share/cargo/env" ] && source "$HOME/.local/share/cargo/env"

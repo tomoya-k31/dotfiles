@@ -57,17 +57,12 @@ eval "$(mise activate zsh)"
 [plugins.sdkman]
 inline = 'export SDKMAN_DIR="$XDG_DATA_HOME/sdkman" && zsh-defer source "$SDKMAN_DIR/bin/sdkman-init.sh"'
 
-# [plugins.atuin]
-# inline = 'eval "$(atuin init zsh --disable-up-arrow)"'
-
-# [plugins.rye]
-# inline = 'eval "$(rye self completion -s zsh)"'
-
 [plugins.fzf]
 inline = """
 () {
-  local _cache="$XDG_CACHE_HOME/fzf-init.zsh"
-  [[ -f "$_cache" ]] || fzf --zsh >"$_cache"
+  local _bin _cache="$XDG_CACHE_HOME/fzf-init.zsh"
+  _bin=$(command -v fzf) || return 0
+  [[ -f "$_cache" && ! "$_bin" -nt "$_cache" ]] || fzf --zsh >"$_cache"
   source "$_cache"
 }
 """
@@ -77,21 +72,23 @@ inline = """
 # 色: 1=TrueColor, 2=256色（結果が確実な端末のみ。他は本体に問い合わせる）。補完は Homebrew の site-functions/_hishtory が提供する。
 inline = """
 export PATH="$PATH:$HOME/.hishtory"
-hishtory() {
-  case "$1" in
-    getColorSupport)
-      case "$TERM:$COLORTERM" in
-        xterm-256color:truecolor) return 1 ;;
-        xterm-256color:|tmux-256color:) return 2 ;;
-        *) command hishtory "$@" ;;
-      esac ;;
-    config-get) [[ "$2" == enable-control-r ]] && echo true || command hishtory "$@" ;;
-    completion) ;;
-    *) command hishtory "$@" ;;
-  esac
-}
-source "$HOME/.hishtory/config.zsh"
-unfunction hishtory
+if [[ -f "$HOME/.hishtory/config.zsh" ]]; then
+  hishtory() {
+    case "$1" in
+      getColorSupport)
+        case "$TERM:$COLORTERM" in
+          xterm-256color:truecolor) return 1 ;;
+          xterm-256color:|tmux-256color:) return 2 ;;
+          *) command hishtory "$@" ;;
+        esac ;;
+      config-get) [[ "$2" == enable-control-r ]] && echo true || command hishtory "$@" ;;
+      completion) ;;
+      *) command hishtory "$@" ;;
+    esac
+  }
+  source "$HOME/.hishtory/config.zsh"
+  unfunction hishtory
+fi
 """
 
 [plugins.vscode]
@@ -99,11 +96,8 @@ unfunction hishtory
 inline = '[[ "$TERM_PROGRAM" == "vscode" && -z "$VSCODE_SHELL_INTEGRATION" ]] && source "$(code --locate-shell-integration-path zsh)"'
 
 [plugins.bun]
-inline = """
-[[ -s "$HOME/.bun/_bun" ]] && source "$HOME/.bun/_bun"
-export BUN_INSTALL="$HOME/.bun"
-export PATH="$BUN_INSTALL/bin:$PATH"
-"""
+# BUN_INSTALL と PATH は zsh/.zshenv で設定済み
+inline = '[[ -s "$HOME/.bun/_bun" ]] && source "$HOME/.bun/_bun"'
 
 [plugins.kiro]
 inline = '[[ "$TERM_PROGRAM" == "kiro" ]] && source "$(kiro --locate-shell-integration-path zsh)"'

@@ -27,9 +27,9 @@ typeset -U fpath
 
 autoload -Uz compinit
 [[ -d $XDG_CACHE_HOME/zsh ]] || mkdir -p $XDG_CACHE_HOME/zsh
-# fpath の異なるシェル（ログイン/非ログイン等）が同じ dump を奪い合って作り直さないよう、FPATH の長さで分ける。
+# fpath の異なるシェル（ログイン/非ログイン等）が同じ dump を奪い合って作り直さないよう、要素数と文字長で分ける。
 # -C は付けない（新しい補完の検出に必要。検査は約 10ms）。
-compinit -d $XDG_CACHE_HOME/zsh/zcompdump-${#FPATH}
+compinit -d $XDG_CACHE_HOME/zsh/zcompdump-${#fpath}-${#FPATH}
 
 # Key bindings
 bindkey "^[[1;3D" backward-word # Option + ←

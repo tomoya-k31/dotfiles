@@ -30,7 +30,7 @@ export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
 export RUST_BACKTRACE=1
 export RUSTUP_HOME="$XDG_DATA_HOME/rustup"
 export CARGO_HOME="$XDG_DATA_HOME/cargo"
-source "$XDG_DATA_HOME/cargo/env"
+[[ -f "$XDG_DATA_HOME/cargo/env" ]] && source "$XDG_DATA_HOME/cargo/env"
 
 ### Go ###
 export GOPATH="$XDG_DATA_HOME/go"
@@ -38,6 +38,10 @@ export GOPATH="$XDG_DATA_HOME/go"
 ### Deno ###
 export DENO_INSTALL="$XDG_DATA_HOME/deno"
 export DENO_INSTALL_ROOT="$DENO_INSTALL"
+
+### Bun ###
+export BUN_INSTALL="$HOME/.bun"
+[[ -d "$BUN_INSTALL/bin" ]] && export PATH="$BUN_INSTALL/bin:$PATH"
 
 ### Node ecosystem (XDG override) ###
 # npm は XDG 非対応のため userconfig パスを env で上書き
@@ -63,7 +67,7 @@ done
 unset _rex_bin
 
 ### Python ###
-if [[ -f "$XDG_DATA_HOME/rye" ]]; then
+if [[ -f "$XDG_DATA_HOME/rye/env" ]]; then
   export RYE_HOME="$XDG_DATA_HOME/rye"
   source "$RYE_HOME/env"
 fi
@@ -72,9 +76,11 @@ fi
 export ANSIBLE_HOME="$XDG_DATA_HOME/ansible"
 
 ### MySQL
-export PATH="/opt/homebrew/opt/mysql-client/bin:$PATH"
-export LDFLAGS="-L/opt/homebrew/opt/mysql-client/lib"
-export CPPFLAGS="-I/opt/homebrew/opt/mysql-client/include"
+if [[ -d "/opt/homebrew/opt/mysql-client/bin" ]]; then
+  export PATH="/opt/homebrew/opt/mysql-client/bin:$PATH"
+  export LDFLAGS="-L/opt/homebrew/opt/mysql-client/lib"
+  export CPPFLAGS="-I/opt/homebrew/opt/mysql-client/include"
+fi
 
 ### Starship
 export STARSHIP_CONFIG="$XDG_CONFIG_HOME/starship/starship.toml"

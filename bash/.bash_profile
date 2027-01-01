@@ -4,7 +4,6 @@
 if [ -f ~/.bashrc ]; then
     . ~/.bashrc
 fi
-. ~/.local/share/cargo/env
 
 # Docker Desktop CLI
 # （Docker Desktop が末尾に追記してくるが、$(whoami) のサブシェルとガード無しを避けて手動で整理）
