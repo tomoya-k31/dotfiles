@@ -27,16 +27,9 @@ typeset -U fpath
 
 autoload -Uz compinit
 [[ -d $XDG_CACHE_HOME/zsh ]] || mkdir -p $XDG_CACHE_HOME/zsh
-_zcompdump=$XDG_CACHE_HOME/zsh/zcompdump
-# [[ ]] 内の (#q...) は extended_glob が無いと常に真になるため、配列代入で glob する。
-_zcompdump_stale=($_zcompdump(N.mh+24))
-if (( $#_zcompdump_stale )); then
-  compinit -d $_zcompdump
-  touch $_zcompdump # 内容に変化が無いと更新されず、以降毎回ここを通るため
-else
-  compinit -C -d $_zcompdump
-fi
-unset _zcompdump _zcompdump_stale
+# fpath の異なるシェル（ログイン/非ログイン等）が同じ dump を奪い合って作り直さないよう、FPATH の長さで分ける。
+# -C は付けない（新しい補完の検出に必要。検査は約 10ms）。
+compinit -d $XDG_CACHE_HOME/zsh/zcompdump-${#FPATH}
 
 # Key bindings
 bindkey "^[[1;3D" backward-word # Option + ←
