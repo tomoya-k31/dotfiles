@@ -64,3 +64,15 @@ When presenting the user with a choice (yes/no, A/B, multi-option) — **always*
 # GitHub Actions ワークフローファイル
 
 **How to apply**: `.github/workflows/` 配下のワークフローファイルを新規作成・変更する際は、作業前に必ず `~/.claude/rules/github-action-sha.md` と `~/.claude/rules/github-action-ubuntu-slim.md` を読み込み、そこに書かれている SHA ピン留め・フォーマット規約・`ubuntu-slim` 利用条件に従うこと（新規作成かどうかに関わらず）。
+
+
+# コミット前のレビュー
+
+**How to apply**: `git commit` を実行する前に、コミット対象の差分に対して次の 3 つのスキルを **必ずすべて** 実施する（変更の大小や種類を理由に省略しない）。
+
+1. `/ponytail-review`（`ponytail:ponytail-review`）
+2. `/code-review`（組み込みの `code-review`。同名のプラグイン版ではない）
+3. `/security-review`
+
+- 指摘は修正するか、対応しない理由をユーザーに伝えてからコミットする。
+- 実施できなかったレビューがある場合は、コミットせずユーザーに報告する。
